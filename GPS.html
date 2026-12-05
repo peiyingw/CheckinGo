@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GPS 打卡</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* 16-Colour Pixel Palette */
+  --bg:#1e1b4b;
+  --bg-deep:#0f0d29;
+  --card:#1e293b;
+  --stone:#475569;
+  --stone-light:#64748b;
+  --text:#f8fafc;
+  --muted:#cbd5e1;
+  --accent:#fcd000;
+  --accent-dark:#b45309;
+  --accent-text:#000000;
+  --btn-red:#e52521;
+  --btn-red-light:#ff6b6b;
+  --btn-red-dark:#991b1b;
+  --grass:#22c55e;
+  --ok:#4ade80;
+  --err:#ff6b6b;
+  --stamp:#e52521;
+  --sky:#38bdf8;
+  --border:#000000;
+
+  /* Typography */
+  --font-display:'Press Start 2P','DotGothic16',monospace;
+  --font-body:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Noto Sans TC","PingFang TC","Microsoft JhengHei",monospace;
+
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;border-radius:0!important}
+body{
+  margin:0;
+  background-color:var(--bg);
+  background-image:radial-gradient(var(--stone) 2px,transparent 2px);
+  background-size:32px 32px;
+  color:var(--text);
+  font-family:var(--font-body);
+  font-size:32px;
+  min-height:100vh;
+  display:flex;
+  justify-content:center;
+  image-rendering:pixelated;
+  overflow-x:hidden;
+}
+
+/* 8-Bit Pixel Clouds */
+.pixel-sky{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.pixel-cloud{
+  position:absolute;
+  width:64px;height:16px;
+  background:#312e81;
+  box-shadow:16px -8px 0 0 #312e81,32px -8px 0 0 #312e81,-8px 4px 0 0 #312e81,72px 4px 0 0 #312e81;
+  animation:cloudMove 30s steps(30) infinite;
+}
+.pixel-cloud.c1{top:76px;left:-90px}
+.pixel-cloud.c2{top:220px;left:-140px;animation-duration:38s;animation-delay:-14s}
+@keyframes cloudMove{0%{transform:translateX(0)}100%{transform:translateX(calc(100vw + 220px))}}
+
+main{
+  position:relative;
+  z-index:1;
+  width:100%;
+  max-width:760px;
+  padding:24px 16px 48px;
+  display:flex;
+  flex-direction:column;
+  gap:22px;
+}
+
+/* HUD Stats Bar */
+.hud-bar{
+  width:100%;
+  background:var(--bg-deep);
+  border:4px solid var(--border);
+  box-shadow:inset 0 -4px 0 var(--stone);
+  padding:12px 14px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  font-family:var(--font-display);
+  font-size:22px;
+}
+.hud-item{display:flex;align-items:center;gap:8px}
+.hud-label{color:var(--muted)}
+.hud-gold{color:var(--accent)}
+.hud-green{color:var(--grass)}
+.hud-hearts{display:inline-flex;gap:4px}
+
+header{text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px}
+h1{
+  font-family:var(--font-display);
+  font-size:clamp(44px,10vw,56px);
+  line-height:1.35;
+  margin:0;
+  letter-spacing:2px;
+  color:var(--text);
+  text-shadow:4px 4px 0 var(--border);
+}
+#clock{
+  display:inline-block;
+  background:var(--bg-deep);
+  color:var(--accent);
+  border:3px solid var(--border);
+  box-shadow:inset 2px 2px 0 var(--stone);
+  padding:8px 16px;
+  font-size:30px;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+}
+
+/* 上下排列：上方打卡按鈕、下方集點卡 */
+.action-row{display:flex;flex-direction:column;align-items:center;gap:22px}
+.btn-wrap{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;padding:6px 0}
+
+/* 4-Frame Hopping Sprite (32x32 精細電信寶寶，132px 放大顯示) */
+.pixel-sprite{width:132px;height:132px;animation:spriteHop .8s steps(4) infinite}
+.pixel-sprite.cheer{animation:spriteCheer .4s steps(4) 3}
+@keyframes spriteHop{
+  0%{transform:translateY(0)}
+  25%{transform:translateY(-8px)}
+  50%{transform:translateY(-14px)}
+  75%{transform:translateY(-6px)}
+  100%{transform:translateY(0)}
+}
+@keyframes spriteCheer{
+  0%{transform:translateY(0) scaleX(1)}
+  25%{transform:translateY(-18px) scaleX(1)}
+  50%{transform:translateY(-22px) scaleX(-1)}
+  75%{transform:translateY(-8px) scaleX(-1)}
+  100%{transform:translateY(0) scaleX(1)}
+}
+
+/* 打卡按鈕 */
+#btn{
+  width:220px;
+  height:180px;
+  border:4px solid var(--border);
+  background:var(--btn-red);
+  color:#ffffff;
+  font-family:var(--font-display);
+  font-size:48px;
+  font-weight:700;
+  cursor:pointer;
+  text-shadow:4px 4px 0 var(--border);
+  box-shadow:
+    inset 6px 6px 0 var(--btn-red-light),
+    inset -6px -6px 0 var(--btn-red-dark),
+    0 8px 0 var(--border);
+  transition:transform .1s steps(2),box-shadow .1s steps(2);
+}
+#btn:hover:not(:disabled){
+  transform:translateY(-3px);
+  box-shadow:
+    inset 6px 6px 0 #ff8787,
+    inset -6px -6px 0 var(--btn-red-dark),
+    0 11px 0 var(--border);
+}
+#btn:active:not(:disabled){
+  transform:translateY(4px);
+  box-shadow:
+    inset 6px 6px 0 var(--btn-red-dark),
+    inset -6px -6px 0 var(--btn-red-light),
+    0 4px 0 var(--border);
+}
+#btn:disabled{opacity:.7;cursor:wait;font-size:36px}
+
+/* Stepped Pixel Cards */
+.card{
+  width:100%;
+  background:var(--card);
+  border:4px solid var(--border);
+  padding:20px 22px;
+  font-size:32px;
+  line-height:1.6;
+  word-break:break-word;
+  box-shadow:
+    inset -4px -4px 0 var(--bg-deep),
+    inset 4px 4px 0 var(--stone),
+    0 6px 0 var(--border);
+}
+#stampCard{
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  border-top:8px solid var(--grass);
+}
+.ok{color:var(--ok);font-weight:700}
+.err{color:var(--err);font-weight:700}
+.muted{color:var(--muted)}
+a{color:var(--accent);font-weight:700;text-decoration:underline}
+a:hover{color:#ffffff}
+
+/* 集點卡樣式與切換按鈕 */
+.stamp-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  margin-bottom:16px;
+  padding-bottom:12px;
+  border-bottom:4px solid var(--bg-deep);
+  gap:10px;
+}
+.stamp-title{
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:30px;
+  white-space:nowrap;
+  text-shadow:2px 2px 0 var(--border);
+}
+.stamp-nav{display:flex;align-items:center;gap:8px}
+.nav-btn{
+  width:44px;
+  height:44px;
+  border:3px solid var(--border);
+  background:var(--stone);
+  color:var(--text);
+  box-shadow:inset 2px 2px 0 var(--stone-light),inset -2px -2px 0 #334155;
+  font-family:var(--font-display);
+  font-size:24px;
+  font-weight:700;
+  line-height:1;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  padding:0;
+  transition:transform .1s steps(2),background .1s steps(2);
+}
+.nav-btn:hover:not(:disabled){
+  transform:translateY(-3px);
+  background:var(--stone-light);
+}
+.nav-btn:disabled{opacity:.4;cursor:not-allowed}
+.stamp-badge{
+  font-size:24px;
+  padding:6px 12px;
+  border:3px solid var(--border);
+  background:var(--accent);
+  color:var(--accent-text);
+  box-shadow:inset -2px -2px 0 var(--accent-dark);
+  font-weight:800;
+  white-space:nowrap;
+}
+
+/* 像素集點格排列 */
+.stamp-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 10px;justify-items:center}
+.stamp-slot{
+  width:100%;
+  max-width:96px;
+  aspect-ratio:1/1;
+  border:3px dashed var(--stone-light);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  position:relative;
+  font-family:var(--font-display);
+  font-size:28px;
+  font-weight:700;
+  color:var(--muted);
+  background:var(--bg-deep);
+  padding:8px;
+}
+.stamp-slot.stamped{
+  border:4px solid var(--stamp);
+  background:#ffffff;
+  box-shadow:0 0 0 3px var(--border),inset -3px -3px 0 #cbd5e1;
+}
+
+/* 像素電話機 SVG 圖示 */
+.stamp-icon{width:100%;height:100%;display:block;user-select:none}
+
+@keyframes stampPop{
+  0%{transform:scale(1.5);opacity:0}
+  50%{transform:scale(.9);opacity:1}
+  100%{transform:scale(1);opacity:1}
+}
+.stamp-pop .stamp-icon{animation:stampPop .35s steps(4) forwards}
+
+.stamp-footer{
+  margin-top:18px;
+  padding-top:12px;
+  border-top:4px solid var(--bg-deep);
+  font-size:28px;
+  font-weight:700;
+  color:var(--text);
+  display:flex;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+}
+
+/* 紀錄清單樣式 */
+.history-header{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-bottom:12px;
+  padding-bottom:10px;
+  border-bottom:4px solid var(--bg-deep);
+}
+#clearBtn{
+  border:3px solid var(--border);
+  background:var(--stone);
+  color:var(--text);
+  box-shadow:inset 2px 2px 0 var(--stone-light),inset -2px -2px 0 #334155;
+  padding:6px 14px;
+  font-family:var(--font-body);
+  font-size:24px;
+  font-weight:700;
+  cursor:pointer;
+  transition:transform .1s steps(2),background .1s steps(2);
+}
+#clearBtn:hover:not(:disabled){
+  transform:translateY(-3px);
+  background:var(--btn-red);
+  color:#ffffff;
+}
+ul{margin:0;padding-left:28px}
+li+li{margin-top:14px;padding-top:14px;border-top:2px solid var(--stone)}
+.history-addr{font-size:26px}
+
+/* 手機直式窄螢幕微調 */
+@media (max-width:480px){
+  main{padding:14px 10px 32px;gap:16px}
+  .hud-bar{font-size:16px;padding:8px 10px}
+  #clock{font-size:24px;padding:6px 10px}
+  .pixel-sprite{width:132px;height:132px}
+  #btn{width:196px;height:160px;font-size:42px}
+  #btn:disabled{font-size:32px}
+  .card{padding:14px 12px;font-size:26px}
+  .stamp-title{font-size:26px}
+  .stamp-badge{font-size:20px;padding:4px 8px}
+  .nav-btn{width:38px;height:38px;font-size:20px}
+  .stamp-grid{gap:8px 6px}
+  .stamp-slot{padding:4px;font-size:22px;border-width:2px}
+  .stamp-slot.stamped{border-width:3px;box-shadow:0 0 0 2px var(--border)}
+  .stamp-footer{font-size:26px}
+  #clearBtn{font-size:20px}
+  .history-addr{font-size:22px}
+}
+</style>
+</head>
+<body>
+<div class="pixel-sky" aria-hidden="true">
+  <div class="pixel-cloud c1"></div>
+  <div class="pixel-cloud c2"></div>
+</div>
+
+<main>
+  <!-- 8-Bit Arcade HUD -->
+  <div class="hud-bar" aria-hidden="true">
+    <div class="hud-item">
+      <span class="hud-label">HP</span>
+      <span class="hud-hearts">
+        <svg width="22" height="19" viewBox="0 0 7 6" shape-rendering="crispEdges"><path d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1V0z" fill="#e52521"/><rect x="1" y="1" width="1" height="1" fill="#ff6b6b"/></svg>
+        <svg width="22" height="19" viewBox="0 0 7 6" shape-rendering="crispEdges"><path d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1V0z" fill="#e52521"/><rect x="1" y="1" width="1" height="1" fill="#ff6b6b"/></svg>
+        <svg width="22" height="19" viewBox="0 0 7 6" shape-rendering="crispEdges"><path d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1V0z" fill="#e52521"/><rect x="1" y="1" width="1" height="1" fill="#ff6b6b"/></svg>
+      </span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">SCORE</span>
+      <span id="hudPts" class="hud-gold">00</span>
+    </div>
+    <div class="hud-item">
+      <span class="hud-label">LV</span>
+      <span id="hudLv" class="hud-green">01</span>
+    </div>
+  </div>
+
+  <header>
+    <h1>GPS 打卡</h1>
+    <div id="clock"></div>
+  </header>
+
+  <!-- 上下排列：上方打卡按鈕、下方集點卡 -->
+  <section class="action-row" aria-label="打卡與集點區">
+    <div class="btn-wrap">
+      <!-- 32x32 高精細像素版中華電信寶寶 (朝左奔跑、舉拳、耳機麥克風、藍連身衣) -->
+      <svg id="spriteBuddy" class="pixel-sprite" viewBox="0 0 32 32" fill="none" shape-rendering="crispEdges" aria-hidden="true">
+        <!-- 1. 經典大飛機頭黑髮與高光 -->
+        <path d="M13 1h8v1h3v1h2v2h1v4h1v4h-1v2h-2v1h-6v-1h-2v-1h-4v-3h-2v-2h1V6h1V4h1V2h1V1z" fill="#000000"/>
+        <path d="M14 2h6v1h3v1h2v2h1v6h-1v2h-2v1h-5v-2h-1V9h-1V7h-2V5h-1V3h1V2z" fill="#18181b"/>
+        <!-- 飛機頭高光層次 -->
+        <rect x="14" y="2" width="4" height="1" fill="#52525b"/>
+        <rect x="13" y="3" width="2" height="1" fill="#3f3f46"/>
+        <rect x="24" y="6" width="1" height="4" fill="#3f3f46"/>
+
+        <!-- 2. 臉部側臉輪廓 (朝左) -->
+        <path d="M11 6h3v1h1v2h2v3h3v2h-2v1h-5v-1h-1v-1h-1v-2h-1V9h1V6z" fill="#fde68a"/>
+        <!-- 臉部陰影與鼻尖/嘴角 -->
+        <rect x="10" y="9" width="1" height="1" fill="#f59e0b"/>
+        <rect x="11" y="12" width="2" height="1" fill="#d97706"/>
+        <rect x="14" y="13" width="4" height="1" fill="#f59e0b"/>
+        <!-- 眼睛與眉毛 -->
+        <rect x="12" y="6" width="2" height="1" fill="#000000"/>
+        <rect x="12" y="7" width="1" height="2" fill="#000000"/>
+
+        <!-- 3. 頭戴式耳機與話筒麥克風 -->
+        <!-- 白色頭箍 -->
+        <rect x="17" y="3" width="3" height="1" fill="#ffffff"/>
+        <rect x="19" y="4" width="2" height="1" fill="#e2e8f0"/>
+        <rect x="20" y="5" width="1" height="2" fill="#cbd5e1"/>
+        <rect x="19" y="7" width="1" height="1" fill="#94a3b8"/>
+        <!-- 灰色圓形大耳機罩 -->
+        <path d="M16 7h4v1h1v4h-1v1h-4v-1h-1V8h1V7z" fill="#000000"/>
+        <path d="M16 8h4v4h-4V8z" fill="#94a3b8"/>
+        <rect x="17" y="8" width="2" height="1" fill="#e2e8f0"/>
+        <rect x="17" y="9" width="2" height="2" fill="#475569"/>
+        <rect x="18" y="9" width="1" height="1" fill="#cbd5e1"/>
+        <!-- 麥克風桿延伸至嘴邊 -->
+        <rect x="13" y="12" width="3" height="1" fill="#475569"/>
+        <rect x="12" y="12" width="1" height="1" fill="#000000"/>
+
+        <!-- 4. 紅色領巾 -->
+        <rect x="13" y="14" width="4" height="1" fill="#000000"/>
+        <rect x="14" y="14" width="3" height="1" fill="#e52521"/>
+
+        <!-- 5. 藍色連身工作服 (含明暗立體層次與胸前白條紋) -->
+        <path d="M12 15h8v1h2v3h1v4h-2v2h-4v1h-3v-1h-3v-1H9v-2H8v-3h1v-2h2v-1h1v-1z" fill="#000000"/>
+        <path d="M12 16h8v1h1v5h-1v2h-5v1h-2v-1h-3v-2H9v-3h1v-2h2v-1z" fill="#2563eb"/>
+        <!-- 服裝高光與陰影 -->
+        <rect x="14" y="16" width="4" height="1" fill="#60a5fa"/>
+        <rect x="10" y="18" width="2" height="2" fill="#3b82f6"/>
+        <rect x="19" y="18" width="2" height="4" fill="#1d4ed8"/>
+        <rect x="14" y="23" width="6" height="1" fill="#1e40af"/>
+        <!-- 胸前標誌白點細節 -->
+        <rect x="11" y="17" width="1" height="3" fill="#f8fafc"/>
+
+        <!-- 6. 向前高舉的手臂與白色拳頭手套 -->
+        <!-- 手臂 (膚色 + 外框) -->
+        <path d="M10 13h3v1h2v2h1v2h-2v1h-2v-1h-1v-2h-1v-3z" fill="#000000"/>
+        <path d="M11 14h2v1h2v2h-2v-1h-2v-2z" fill="#fde68a"/>
+        <rect x="12" y="16" width="2" height="1" fill="#f59e0b"/>
+        <!-- 白色手套袖口 -->
+        <path d="M9 12h3v1h1v3h-2v1H9v-2H8v-2h1v-1z" fill="#000000"/>
+        <rect x="10" y="13" width="2" height="3" fill="#cbd5e1"/>
+        <rect x="11" y="13" width="1" height="2" fill="#ffffff"/>
+        <!-- 白色大拳頭 -->
+        <path d="M5 10h4v1h1v4H9v1H5v-1H4v-4h1v-1z" fill="#000000"/>
+        <path d="M5 11h4v4H5v-4z" fill="#ffffff"/>
+        <rect x="5" y="14" width="4" height="1" fill="#cbd5e1"/>
+        <rect x="6" y="12" width="1" height="2" fill="#94a3b8"/>
+        <rect x="8" y="12" width="1" height="2" fill="#94a3b8"/>
+
+        <!-- 7. 奔跑動態：前抬左腳與後蹬右腳 (灰黑圓頭鞋) -->
+        <!-- 前抬左鞋 -->
+        <path d="M5 21h5v1h1v3H4v-1H3v-2h2v-1z" fill="#000000"/>
+        <path d="M5 22h5v2H4v-1h1v-1z" fill="#475569"/>
+        <rect x="6" y="22" width="3" height="1" fill="#94a3b8"/>
+        <rect x="4" y="24" width="6" height="1" fill="#1e293b"/>
+
+        <!-- 後蹬右腿與右鞋 -->
+        <path d="M17 24h4v2h1v3h-5v-1h-1v-2h1v-2z" fill="#000000"/>
+        <rect x="18" y="24" width="2" height="2" fill="#1d4ed8"/>
+        <path d="M17 26h4v2h-5v-1h1v-1z" fill="#475569"/>
+        <rect x="18" y="26" width="2" height="1" fill="#64748b"/>
+        <rect x="16" y="28" width="5" height="1" fill="#1e293b"/>
+      </svg>
+      <button id="btn" type="button">打卡</button>
+    </div>
+    <div id="stampCard" class="card">
+      <div class="stamp-header">
+        <span class="stamp-title">🎫 集點卡</span>
+        <div class="stamp-nav">
+          <button id="prevCardBtn" class="nav-btn" type="button" title="上一張集點卡" aria-label="上一張集點卡">‹</button>
+          <span id="stampCardNo" class="stamp-badge">第 1 張</span>
+          <button id="nextCardBtn" class="nav-btn" type="button" title="下一張集點卡" aria-label="下一張集點卡">›</button>
+        </div>
+      </div>
+      <div id="stampGrid" class="stamp-grid"></div>
+      <div class="stamp-footer">
+        <span id="stampProgress">本卡進度：0 / 10 點</span>
+        <span id="stampTotal">累計：0 點</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 即時定位與比對結果 -->
+  <section id="result" class="card muted">按下按鈕後，會取得您目前的位置並比對熱點座標（500 公尺內）。</section>
+
+  <!-- 本機最近紀錄 -->
+  <section id="historyBox" class="card" hidden>
+    <div class="history-header">
+      <span class="muted">本機最近紀錄</span>
+      <button id="clearBtn" type="button">清除紀錄</button>
+    </div>
+    <ul id="history"></ul>
+  </section>
+</main>
+<script>
+(function(){
+// ===== 請修改這兩項 =====
+var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzNZq8nL6NaYR1kqaGEuhFdgOpEyFuN69aKYZ8yzdXqEm0vYwlSGNoYzncnroJW4ZphrQ/exec';
+var TOKEN = 'change-me';    // 需與 Code.gs 內的 TOKEN 相同
+var STAMPS_PER_CARD = 10;   // 每張集點卡的格數
+// ========================
+
+// 16x16 像素風格桌上型電話機印章圖示
+var PHONE_STAMP_SVG =
+  '<svg class="stamp-icon" viewBox="0 0 16 16" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<rect x="3" y="12" width="1" height="2" fill="#000000"/>' +
+    '<rect x="4" y="13" width="2" height="1" fill="#000000"/>' +
+    '<rect x="2" y="3" width="3" height="9" fill="#000000"/>' +
+    '<rect x="1" y="5" width="1" height="4" fill="#000000"/>' +
+    '<rect x="3" y="4" width="2" height="7" fill="#38bdf8"/>' +
+    '<rect x="5" y="4" width="1" height="2" fill="#000000"/>' +
+    '<rect x="5" y="9" width="1" height="2" fill="#000000"/>' +
+    '<rect x="6" y="2" width="9" height="12" fill="#000000"/>' +
+    '<rect x="7" y="3" width="7" height="10" fill="#f8fafc"/>' +
+    '<rect x="7" y="10" width="7" height="1" fill="#000000"/>' +
+    '<rect x="7" y="3" width="2" height="2" fill="#475569"/>' +
+    '<rect x="7" y="6" width="2" height="1" fill="#22c55e"/>' +
+    '<rect x="7" y="7" width="2" height="1" fill="#22c55e"/>' +
+    '<rect x="7" y="8" width="2" height="1" fill="#64748b"/>' +
+    '<rect x="10" y="4" width="1" height="1" fill="#1e293b"/>' +
+    '<rect x="12" y="4" width="1" height="1" fill="#1e293b"/>' +
+    '<rect x="10" y="6" width="1" height="1" fill="#1e293b"/>' +
+    '<rect x="12" y="6" width="1" height="1" fill="#1e293b"/>' +
+    '<rect x="10" y="8" width="1" height="1" fill="#1e293b"/>' +
+    '<rect x="12" y="8" width="1" height="1" fill="#1e293b"/>' +
+    '<rect x="11" y="11" width="2" height="2" fill="#38bdf8"/>' +
+  '</svg>';
+
+var btn=document.getElementById('btn'),res=document.getElementById('result'),
+clock=document.getElementById('clock'),hb=document.getElementById('historyBox'),hl=document.getElementById('history'),
+clearBtn=document.getElementById('clearBtn'),
+stampGrid=document.getElementById('stampGrid'),stampCardNo=document.getElementById('stampCardNo'),
+stampProgress=document.getElementById('stampProgress'),stampTotal=document.getElementById('stampTotal'),
+prevCardBtn=document.getElementById('prevCardBtn'),nextCardBtn=document.getElementById('nextCardBtn'),
+hudPts=document.getElementById('hudPts'),hudLv=document.getElementById('hudLv'),
+spriteBuddy=document.getElementById('spriteBuddy');
+
+var records=[];
+var serverTotalStamps = null;
+var viewCardNumber = 1;
+try{records=JSON.parse(localStorage.getItem('gps-records')||'[]')}catch(e){records=[]}
+
+function save(){try{localStorage.setItem('gps-records',JSON.stringify(records.slice(-500)))}catch(e){}}
+function fmt(d){return d.toLocaleString('zh-TW',{hour12:false})}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function tick(){clock.textContent=fmt(new Date())}
+tick();setInterval(tick,1000);
+
+function getStampStats(){
+  var successList = records.filter(function(r){ return r.sent && r.success; });
+  var total = serverTotalStamps !== null ? Math.max(serverTotalStamps, successList.length) : successList.length;
+  var completedCards = Math.floor(total / STAMPS_PER_CARD);
+  var currentCount = total % STAMPS_PER_CARD;
+  var isJustFull = (total > 0 && currentCount === 0);
+  var maxCardNumber = isJustFull ? completedCards : completedCards + 1;
+  return {
+    successList: successList,
+    total: total,
+    currentCount: currentCount,
+    isJustFull: isJustFull,
+    maxCardNumber: maxCardNumber
+  };
+}
+
+function renderStampCard(animateNew, jumpToLatest){
+  var st = getStampStats();
+  if(jumpToLatest || viewCardNumber > st.maxCardNumber || viewCardNumber < 1){
+    viewCardNumber = st.maxCardNumber;
+  }
+
+  var isLatestCard = (viewCardNumber === st.maxCardNumber);
+  var displayCount = isLatestCard ? (st.isJustFull ? STAMPS_PER_CARD : st.currentCount) : STAMPS_PER_CARD;
+  var isCardFull = (displayCount === STAMPS_PER_CARD);
+
+  prevCardBtn.disabled = (viewCardNumber <= 1);
+  nextCardBtn.disabled = (viewCardNumber >= st.maxCardNumber);
+
+  stampCardNo.textContent = '第 ' + viewCardNumber + ' 張' + (isCardFull ? '（已集滿🎉）' : '');
+  stampProgress.textContent = '本卡進度：' + displayCount + ' / ' + STAMPS_PER_CARD + ' 點';
+  stampTotal.textContent = '累計：' + st.total + ' 點';
+
+  if(hudPts) hudPts.textContent = String(st.total).padStart(2, '0');
+  if(hudLv) hudLv.textContent = String(Math.floor(st.total / STAMPS_PER_CARD) + 1).padStart(2, '0');
+  if(animateNew && spriteBuddy){
+    spriteBuddy.classList.remove('cheer');
+    void spriteBuddy.offsetWidth;
+    spriteBuddy.classList.add('cheer');
+  }
+
+  var startIdx = (viewCardNumber - 1) * STAMPS_PER_CARD;
+  stampGrid.innerHTML = '';
+
+  for(var i = 0; i < STAMPS_PER_CARD; i++){
+    var slot = document.createElement('div');
+    if(i < displayCount){
+      var recItem = st.successList[startIdx + i];
+      var nameLabel = recItem && recItem.hotspotName ? recItem.hotspotName : '已蓋章';
+      var isPop = (animateNew && isLatestCard && i === displayCount - 1);
+
+      slot.className = 'stamp-slot stamped' + (isPop ? ' stamp-pop' : '');
+      slot.title = nameLabel + (recItem && recItem.time ? '（' + recItem.time + '）' : '');
+      slot.innerHTML = PHONE_STAMP_SVG;
+    } else {
+      slot.className = 'stamp-slot';
+      slot.textContent = (i + 1);
+    }
+    stampGrid.appendChild(slot);
+  }
+}
+
+prevCardBtn.addEventListener('click', function(){
+  if(viewCardNumber > 1){
+    viewCardNumber--;
+    renderStampCard(false, false);
+  }
+});
+
+nextCardBtn.addEventListener('click', function(){
+  var st = getStampStats();
+  if(viewCardNumber < st.maxCardNumber){
+    viewCardNumber++;
+    renderStampCard(false, false);
+  }
+});
+
+function syncStampsFromServer(){
+  if(!SCRIPT_URL) return;
+  fetch(SCRIPT_URL + '?token=' + encodeURIComponent(TOKEN))
+    .then(function(x){ return x.json(); })
+    .then(function(j){
+      if(j.ok && typeof j.totalStamps === 'number'){
+        serverTotalStamps = j.totalStamps;
+        renderStampCard(false, true);
+      }
+    }).catch(function(){});
+}
+
+function renderHistory(){
+  if(!records.length){hb.hidden=true;return}
+  hb.hidden=false;hl.innerHTML='';
+  records.slice(-5).reverse().forEach(function(r){
+    var li=document.createElement('li');
+    var line1 = '<div>' + esc(r.time) + ' ' + esc(r.lat) + ', ' + esc(r.lng) + '</div>';
+    var line2 = '';
+    if(!r.sent){
+      line2 = '<div class="muted">⏳ 比對上傳中…</div>';
+    } else if(r.success){
+      line2 = '<div class="ok">✔ 打卡成功（+1 點）｜' + esc(r.hotspotCode) + ' ' + esc(r.hotspotName) + '</div>' +
+              '<div class="muted history-addr">位置：' + esc(r.hotspotAddress) + '（誤差約 ' + esc(r.distance) + ' 公尺）</div>';
+    } else {
+      line2 = '<div class="err">✘ 打卡失敗（超出 500 公尺範圍）</div>';
+    }
+    li.innerHTML = line1 + line2;
+    hl.appendChild(li);
+  });
+}
+
+renderStampCard(false, true);
+renderHistory();
+syncStampsFromServer();
+
+clearBtn.addEventListener('click', function(){
+  if(!confirm('確定要同時清除「本機」、「Google 試算表打卡紀錄」與「集點卡進度」嗎？')) return;
+  clearBtn.disabled = true;
+  clearBtn.textContent = '清除中…';
+
+  records = [];
+  serverTotalStamps = 0;
+  viewCardNumber = 1;
+  localStorage.removeItem('gps-records');
+
+  if(!SCRIPT_URL){
+    renderStampCard(false, true);
+    renderHistory();
+    clearBtn.disabled = false;
+    clearBtn.textContent = '清除紀錄';
+    return;
+  }
+
+  fetch(SCRIPT_URL, {
+    method: 'POST',
+    body: JSON.stringify({ token: TOKEN, action: 'clear' })
+  }).then(function(x){ return x.json(); }).then(function(j){
+    if(!j.ok) throw new Error(j.error || '遠端清除失敗');
+    serverTotalStamps = 0;
+    viewCardNumber = 1;
+    renderStampCard(false, true);
+    renderHistory();
+    res.className = 'card muted';
+    res.textContent = '✔ 已同步清除本機、試算表紀錄與集點卡進度。';
+  }).catch(function(e){
+    renderStampCard(false, true);
+    renderHistory();
+    res.className = 'card err';
+    res.textContent = '本機紀錄已清除，但試算表清除失敗：' + e.message;
+  }).finally(function(){
+    clearBtn.disabled = false;
+    clearBtn.textContent = '清除紀錄';
+  });
+});
+
+function upload(r){
+  if(!SCRIPT_URL) return Promise.reject(new Error('尚未設定 SCRIPT_URL'));
+  return fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({
+    token:TOKEN,id:r.id,clientTime:r.time,lat:r.lat,lng:r.lng,accuracy:r.acc,userAgent:navigator.userAgent
+  })}).then(function(x){return x.json()}).then(function(j){
+    if(!j.ok) throw new Error(j.error||'上傳失敗');
+    r.sent = true;
+    r.success = !!j.success;
+    r.hotspotCode = j.hotspotCode || '';
+    r.hotspotName = j.hotspotName || '';
+    r.hotspotAddress = j.hotspotAddress || '';
+    r.distance = j.distance;
+    if(typeof j.totalStamps === 'number'){
+      serverTotalStamps = j.totalStamps;
+    }
+    save();
+    renderHistory();
+    renderStampCard(r.success, r.success);
+    return j;
+  });
+}
+
+function flushPending(){
+  var p=Promise.resolve();
+  records.filter(function(r){return !r.sent}).forEach(function(r){
+    p=p.then(function(){return upload(r)}).catch(function(){});
+  });
+  return p;
+}
+if(SCRIPT_URL) flushPending();
+
+btn.addEventListener('click',function(){
+  if(!('geolocation' in navigator)){
+    res.className='card err';res.textContent='此瀏覽器不支援定位功能。';return;
+  }
+  btn.disabled=true;btn.textContent='定位中…';
+  res.className='card muted';res.textContent='正在取得位置，請稍候…';
+  navigator.geolocation.getCurrentPosition(function(pos){
+    var c=pos.coords,now=new Date();
+    var rec={id:String(now.getTime())+'-'+Math.random().toString(36).slice(2,8),
+      time:fmt(now),lat:c.latitude.toFixed(6),lng:c.longitude.toFixed(6),acc:Math.round(c.accuracy),sent:false};
+    records.push(rec);save();renderHistory();
+
+    res.className='card';
+    res.innerHTML='<div id="locTitle" class="muted">📍 已取得位置，比對熱點座標中…</div>'+
+      '<div>時間：'+esc(rec.time)+'</div>'+
+      '<div>緯度：'+rec.lat+'</div>'+
+      '<div>經度：'+rec.lng+'</div>'+
+      '<div>精確度：約 ±'+rec.acc+' 公尺</div>'+
+      '<div><a href="https://www.google.com/maps?q='+rec.lat+','+rec.lng+'" target="_blank" rel="noopener">在地圖上查看</a></div>'+
+      '<div id="upState" class="muted" style="margin-top:8px;padding-top:8px;border-top:2px solid var(--stone)">正在與試算表比對距離…</div>';
+    btn.disabled=false;btn.textContent='打卡';
+
+    upload(rec).then(function(j){
+      var titleEl = document.getElementById('locTitle');
+      if(titleEl){
+        titleEl.className = 'ok';
+        titleEl.textContent = '📍 已完成位置比對';
+      }
+      var upEl = document.getElementById('upState');
+      if(j.success){
+        upEl.innerHTML = '<div class="ok">✔ 打卡成功（集點卡已蓋章 +1）</div>'+
+          '<div>熱點代碼：<b>'+esc(j.hotspotCode)+'</b></div>'+
+          '<div>熱點名稱：'+esc(j.hotspotName)+'</div>'+
+          '<div>熱點位置：'+esc(j.hotspotAddress)+'</div>'+
+          '<div>誤差距離：約 '+esc(j.distance)+' 公尺（500 公尺內）</div>';
+      } else {
+        upEl.innerHTML = '<div class="err">✘ 打卡失敗（本次未蓋章）</div>'+
+          '<div>所有熱點座標皆不在 500 公尺範圍內。</div>';
+      }
+    }).catch(function(e){
+      document.getElementById('upState').innerHTML='<span class="err">上傳失敗：'+esc(e.message)+'</span><br>已先存在本機，下次開啟頁面會自動重試。';
+    });
+  },function(err){
+    var msg={1:'您拒絕了定位授權，請在瀏覽器或手機設定中允許此網站使用位置。',2:'無法取得位置，請確認已開啟定位服務。',3:'定位逾時，請到訊號較好的地方再試一次。'}[err.code]||'定位失敗。';
+    res.className='card err';res.textContent=msg;
+    btn.disabled=false;btn.textContent='打卡';
+  },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+});
+})();
+</script>
+</body>
+</html>
