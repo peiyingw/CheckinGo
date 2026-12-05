@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>公用電話尋寶趣</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="pixel-sky" aria-hidden="true">
+  <div class="pixel-cloud c1"></div>
+  <div class="pixel-cloud c2"></div>
+</div>
+
+<main>
+  <!-- 頂部導覽列 -->
+  <nav class="top-nav" aria-label="主導覽列">
+    <a href="index.html" class="nav-logo">公共電話尋寶趣</a>
+    <div class="nav-links">
+      <a href="index.html">首頁</a>
+      <a href="task.html">任務</a>
+      <a href="location.html">地點</a>
+      <a href="login.html" class="active">登入/註冊</a>
+    </div>
+  </nav>
+
+  <!-- 活動主題文字 -->
+  <section class="hero-section">
+  <p>步驟 1 / 2</p>
+  <h1>註冊帳號／進入「我的任務」</h1>
+  <p>請輸入身分證號，我們將帶您進入登記或會員登入流程。</p>
+
+  <form id="form" novalidate>
+    <label for="idno">身分證字號</label><br>
+    <input id="idno" type="text" inputmode="latin" maxlength="10"
+           placeholder="A123456789" autocomplete="off" autocapitalize="characters"
+           spellcheck="false" required>
+    <p id="hint" aria-live="polite"></p>
+
+    <button type="submit">確認 →</button>
+    <a href="/">返回活動首頁</a>
+  </form>
+  </section>
+  <footer class="site-footer">
+    Copyright © ABCD
+  </footer>
+</main>
+
+<script>
+(function(){
+  var form=document.getElementById('form'),
+      input=document.getElementById('idno'),
+      hint=document.getElementById('hint');
+
+  // 台灣身分證字號格式與檢查碼驗證
+  var LETTER={A:10,B:11,C:12,D:13,E:14,F:15,G:16,H:17,I:34,J:18,K:19,L:20,M:21,
+              N:22,O:35,P:23,Q:24,R:25,S:26,T:27,U:28,V:29,W:32,X:30,Y:31,Z:33};
+  function validTwId(id){
+    if(!/^[A-Z][12]\d{8}$/.test(id)) return false;
+    var n=LETTER[id[0]];
+    var sum=Math.floor(n/10)+(n%10)*9;
+    for(var i=1;i<=8;i++) sum+=Number(id[i])*(9-i);
+    sum+=Number(id[9]);
+    return sum%10===0;
+  }
+
+  input.addEventListener('input',function(){
+    input.value=input.value.toUpperCase().replace(/\s/g,'');
+    hint.textContent='';
+  });
+
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    var id=input.value.trim().toUpperCase();
+    if(!id){hint.textContent='請輸入身分證號';input.focus();return}
+    if(!validTwId(id)){hint.textContent='身分證號格式不正確，請再確認';input.focus();return}
+
+    hint.textContent='格式正確，正在確認…';
+    // TODO：在此呼叫你自己的後端 API，由伺服器判斷是「新註冊」或「會員登入」
+    // 注意：身分證號屬於敏感個資，請務必使用 HTTPS 傳輸，
+    // 不要存在 localStorage、網址參數或前端程式碼裡。
+    // fetch('/api/check-member', {method:'POST', headers:{'Content-Type':'application/json'},
+    //   body: JSON.stringify({idNo: id})})
+    //   .then(r=>r.json()).then(function(res){ location.href = res.isMember ? '/login' : '/register/step2'; });
+  });
+})();
+</script>
+</body>
+</html>

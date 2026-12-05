@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>公用電話尋寶趣 - 尋寶地點</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-location.css">
+</head>
+<body>
+<div class="pixel-sky" aria-hidden="true">
+  <div class="pixel-cloud c1"></div>
+  <div class="pixel-cloud c2"></div>
+</div>
+
+<main>
+  <!-- 頂部導覽列 -->
+  <nav class="top-nav" aria-label="主導覽列">
+    <a href="index.html" class="nav-logo">公共電話尋寶趣</a>
+    <div class="nav-links">
+      <a href="index.html">首頁</a>
+      <a href="task.html">任務</a>
+      <a href="location.html" class="active">地點</a>
+      <a href="login.html">登入/註冊</a>
+    </div>
+  </nav>
+
+  <!-- 選擇行政區（拉到最寬） -->
+  <div class="filter-box">
+    <label for="district-select">選擇行政區：</label>
+    <select id="district-select" class="pixel-select" disabled>
+      <option value="">資料載入中...</option>
+    </select>
+  </div>
+
+  <!-- 左右雙欄：左邊列表、右邊地圖 -->
+  <section class="location-workspace">
+    <!-- 左半部 -->
+    <div class="left-panel">
+      <div id="status-message" class="status-msg">正在從地圖資料庫讀取熱點...</div>
+      <ul id="hotspot-list" class="hotspot-list"></ul>
+    </div>
+
+    <!-- 右半部：Google 地圖 -->
+    <aside class="right-panel">
+      <!-- 第一列：熱點名稱 -->
+      <div class="map-header">
+        <span id="current-map-title">📍 點選左側熱點查看位置</span>
+        <a id="external-map-link" href="https://www.google.com/maps" target="_blank" rel="noopener noreferrer" class="external-map-link">開啟大地圖 ↗</a>
+      </div>
+
+      <!-- 第二列：距離現在位置多遠 -->
+      <div id="current-map-distance" class="map-distance">🧭 正在取得您目前的位置...</div>
+
+      <!-- 第三列：Google Map -->
+      <iframe
+        id="google-map-iframe"
+        class="map-frame"
+        loading="lazy"
+        referrerpolicy="no-referrer-when-downgrade"
+        src="https://maps.google.com/maps?q=25.0478,121.5170&z=13&output=embed">
+      </iframe>
+    </aside>
+  </section>
+
+  <footer class="site-footer">
+    Copyright © ABCD
+  </footer>
+</main>
+
+<script>
+  const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/1l48htXHnSA4Ro8GhjPwXfZd2MnRQOiEfj7BTxDg_z7c/export?format=csv&gid=559902773';
+
+  let allLocations = [];
+  let userCoords = null;
+  let geoErrorMsg = '';
+  let activeItem = null;
+
+  // 取得使用者目前 GPS 座標
+  function initGeolocation() {
+    if (!('geolocation' in navigator)) {
+      geoErrorMsg = '您的瀏覽器不支援 GPS 定位功能';
+      updateDistanceDisplay();
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userCoords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude
+        };
+        updateDistanceDisplay();
+      },
+      (err) => {
+        geoErrorMsg = err.code === 1
+          ? '未授權定位權限，無法計算距離'
+          : '無法取得目前位置，請確認 GPS 已開啟';
+        updateDistanceDisplay();
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }
+
+  // 解析 "lat,lng" 字串
+  function parseLatLng(coordStr) {
+    if (!coordStr) return null;
+    const parts = coordStr.split(',').map(s => parseFloat(s.trim()));
+    if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      return { lat: parts[0], lng: parts[1] };
+    }
+    return null;
+  }
+
+  // Haversine 公式計算兩點間直線距離（單位：公尺）
+  function calcDistanceMeters(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const toRad = deg => deg * Math.PI / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a = Math.sin(dLat / 2) ** 2 +
+              Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+              Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function formatDistance(meters) {
+    if (meters < 1000) {
+      return `${Math.round(meters)} 公尺`;
+    }
+    return `${(meters / 1000).toFixed(2)} 公里`;
+  }
+
+  // 更新第二列距離文字
+  function updateDistanceDisplay() {
+    const distEl = document.getElementById('current-map-distance');
+    if (!activeItem) {
+      distEl.textContent = '🧭 請先選擇熱點';
+      return;
+    }
+    if (geoErrorMsg) {
+      distEl.textContent = `🧭 ${geoErrorMsg}`;
+      return;
+    }
+    if (!userCoords) {
+      distEl.textContent = '🧭 正在取得您目前的位置以計算距離...';
+      return;
+    }
+
+    const target = parseLatLng(activeItem.coords);
+    if (!target) {
+      distEl.textContent = '🧭 此熱點缺少座標資料，無法計算距離';
+      return;
+    }
+
+    const meters = calcDistanceMeters(userCoords.lat, userCoords.lng, target.lat, target.lng);
+    distEl.textContent = `🧭 距離您目前位置約 ${formatDistance(meters)}`;
+  }
+
+  function parseCSV(csvText) {
+    const lines = csvText.trim().split(/\r?\n/);
+    return lines.map(line => {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        if (char === '"') {
+          inQuotes = !inQuotes;
+        } else if (char === ',' && !inQuotes) {
+          result.push(current.trim());
+          current = '';
+        } else {
+          current += char;
+        }
+      }
+      result.push(current.trim());
+      return result;
+    });
+  }
+
+  async function initLocations() {
+    const selectEl = document.getElementById('district-select');
+    const statusEl = document.getElementById('status-message');
+
+    try {
+      const response = await fetch(SHEET_CSV_URL);
+      if (!response.ok) throw new Error('無法讀取 Google Sheet 資料');
+
+      const csvText = await response.text();
+      const rows = parseCSV(csvText);
+      const dataRows = rows.slice(1).filter(row => row.length >= 4 && row[1]);
+
+      allLocations = dataRows.map(row => ({
+        name: row[1].replace(/\s*\(PH\d+\)\s*$/i, '').trim(),
+        address: row[2],
+        district: row[3],
+        coords: row[4] || ''
+      }));
+
+      const districts = [...new Set(allLocations.map(item => item.district).filter(Boolean))];
+
+      selectEl.innerHTML = '<option value="ALL">全部行政區</option>';
+      districts.forEach(district => {
+        const option = document.createElement('option');
+        option.value = district;
+        option.textContent = district;
+        selectEl.appendChild(option);
+      });
+
+      selectEl.disabled = false;
+      statusEl.style.display = 'none';
+
+      renderList('ALL');
+      selectEl.addEventListener('change', (e) => {
+        renderList(e.target.value);
+      });
+
+    } catch (error) {
+      console.error(error);
+      statusEl.textContent = '讀取失敗，請確認 Google Sheet CSV 網址與權限。';
+      selectEl.innerHTML = '<option value="">讀取失敗</option>';
+    }
+  }
+
+  // 更新右側地圖位置與距離
+  function focusOnMap(item, cardEl) {
+    activeItem = item;
+    const iframe = document.getElementById('google-map-iframe');
+    const titleEl = document.getElementById('current-map-title');
+    const extLinkEl = document.getElementById('external-map-link');
+
+    const queryTarget = item.coords.replace(/\s+/g, '') || item.address;
+    iframe.src = `https://maps.google.com/maps?q=${encodeURIComponent(queryTarget)}&z=16&output=embed`;
+    titleEl.textContent = `📍 ${item.name}`;
+    extLinkEl.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(queryTarget)}`;
+
+    updateDistanceDisplay();
+
+    document.querySelectorAll('.hotspot-card').forEach(el => el.classList.remove('active-card'));
+    if (cardEl) cardEl.classList.add('active-card');
+  }
+
+  function renderList(selectedDistrict) {
+    const listEl = document.getElementById('hotspot-list');
+    const statusEl = document.getElementById('status-message');
+    listEl.innerHTML = '';
+
+    const filtered = selectedDistrict === 'ALL'
+      ? allLocations
+      : allLocations.filter(item => item.district === selectedDistrict);
+
+    if (filtered.length === 0) {
+      statusEl.textContent = '此行政區目前沒有熱點資料。';
+      statusEl.style.display = 'block';
+      return;
+    }
+
+    statusEl.style.display = 'none';
+
+    filtered.forEach((item, index) => {
+      const li = document.createElement('li');
+      li.className = 'hotspot-card';
+      li.innerHTML = `
+        <h3 class="hotspot-name">${escapeHTML(item.name)}</h3>
+        <p class="hotspot-address">📍 ${escapeHTML(item.address)}</p>
+      `;
+
+      li.addEventListener('click', () => focusOnMap(item, li));
+      listEl.appendChild(li);
+
+      if (index === 0) {
+        focusOnMap(item, li);
+      }
+    });
+  }
+
+  function escapeHTML(str) {
+    return str.replace(/[&<>'"]/g, tag => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      "'": '&#39;',
+      '"': '&quot;'
+    }[tag] || tag));
+  }
+
+  initGeolocation();
+  initLocations();
+</script>
+</body>
+</html>
