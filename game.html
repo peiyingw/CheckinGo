@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>認識公共電話の活動</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-game.css">
+</head>
+<body>
+<div class="pixel-sky" aria-hidden="true">
+  <div class="pixel-cloud c1"></div>
+  <div class="pixel-cloud c2"></div>
+</div>
+
+<main>
+  <!-- 頂部導覽列 -->
+  <nav class="top-nav" aria-label="主導覽列">
+    <a href="index.html" class="nav-logo">公共電話尋寶趣</a>
+    <div class="nav-links">
+      <a href="index.html">首頁</a>
+      <a href="game.html" class="active">任務1</a>
+      <a href="task.html">任務2</a>
+      <a href="location.html">地點</a>
+      <!-- <a href="login.html">登入</a>-->
+    </div>
+  </nav>
+
+  <!-- 導覽列下方：左側標題與提示文字 -->
+  <header class="sub-header">
+    <h1 class="sub-title">開電話亭拿大獎</h1>
+    <p class="muted">點擊電話亭開門抽獎</p>
+  </header>
+
+  <!-- 左右並排區：左側電話亭 + 右側開獎結果 -->
+  <div class="game-stage-row">
+    <!-- 左側：像素風公共電話亭 -->
+    <div class="phone-booth-stage" id="boothStage" role="button" tabindex="0" title="點擊開門抽獎">
+      <div class="ring-waves" aria-hidden="true">
+        <span>RING!</span>
+      </div>
+      
+      <div class="booth-box">
+        <div class="booth-roof"></div>
+        <div class="booth-sign">TEL</div>
+        <div class="booth-body">
+          <!-- 內部話機與發光螢幕 -->
+          <div class="booth-interior">
+            <div class="payphone-unit">
+              <div class="phone-screen"></div>
+              <div class="phone-keypad"></div>
+              <div class="phone-handset"></div>
+            </div>
+          </div>
+          <!-- 折疊玻璃門 -->
+          <div class="booth-door">
+            <div class="door-glass"></div>
+            <div class="door-glass"></div>
+            <div class="door-handle"></div>
+          </div>
+        </div>
+        <div class="booth-base"></div>
+      </div>
+    </div>
+
+    <!-- 右側：定位狀態與開獎結果 -->
+    <div class="result-side">
+      <p id="status" class="muted" aria-live="polite"></p>
+
+      <section id="result" class="card" aria-live="polite" hidden>
+        <h2 id="title"></h2>
+        <p id="msg"></p>
+        <p id="detail" class="muted"></p>
+        <p id="warn" class="err"></p>
+      </section>
+    </div>
+  </div>
+
+  <!-- 頁尾 -->
+  <footer class="site-footer">
+    Copyright © ABCD
+  </footer>
+</main>
+
+<script>
+(function(){
+  // ===== 請修改這兩項 =====
+  var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxm-QhM3XudoSYyq3re82d49XRMvhmGRh2-ce7ud0SOnxY2G-eKqqxsSFuD5H87XUuEYQ/exec';
+  var TOKEN = 'change-me';  // 需與 lottery-code.gs 內的 TOKEN 相同
+  // ========================
+
+  var isBusy = false,
+      statusEl=document.getElementById('status'),
+      result=document.getElementById('result'),
+      title=document.getElementById('title'),
+      msg=document.getElementById('msg'),
+      detail=document.getElementById('detail'),
+      warn=document.getElementById('warn'),
+      boothStage=document.getElementById('boothStage');
+
+  function setStatus(text,cls){
+    statusEl.textContent=text;
+    statusEl.className=cls||'muted';
+  }
+  function busy(on){
+    isBusy=on;
+    if(boothStage){
+      boothStage.style.pointerEvents=on?'none':'auto';
+    }
+  }
+
+  function showResult(res,acc){
+    if(res.status==='win'){
+      title.textContent='🎉 恭喜中獎！';
+      title.className='ok';
+      msg.textContent='';
+      detail.textContent='';
+    }else if(res.status==='lose'){
+      title.textContent='很可惜，沒有中獎';
+      title.className='muted';
+      msg.textContent='謝謝參與，下次再來試試手氣！';
+      detail.textContent=res.spot
+        ? '比對地點：'+res.spot.name+'（距離約 '+res.spot.distance+' 公尺）'
+        : '';
+    }else{
+      title.textContent='附近沒有活動熱點';
+      title.className='muted';
+      msg.textContent='您目前的位置距離活動熱點超過 500 公尺，請移動到熱點附近再試一次。';
+      detail.textContent=res.spot
+        ? '比對地點：'+res.spot.name+'（距離約 '+res.spot.distance+' 公尺）'
+        : '';
+    }
+    warn.textContent=acc>500
+      ? '提醒：本次定位精確度較差（約 ±'+acc+' 公尺），結果可能不準確，建議到室外或使用手機再試一次。'
+      : '';
+    setStatus('');
+    result.hidden=false;
+  }
+
+  // 核心抽獎與定位函式
+  function triggerLottery(){
+    if(isBusy) return;
+
+    // 打開電話亭門並讓話筒浮起
+    if(boothStage) boothStage.classList.add('is-open');
+
+    if(!SCRIPT_URL){setStatus('尚未設定 SCRIPT_URL。','err');return}
+    if(!('geolocation' in navigator)){setStatus('此瀏覽器不支援定位功能。','err');return}
+
+    result.hidden=true;
+    busy(true);
+    setStatus('正在取得位置…');
+
+    navigator.geolocation.getCurrentPosition(function(pos){
+      var c=pos.coords,acc=Math.round(c.accuracy);
+      console.log('目前經緯度：', c.latitude, c.longitude, '誤差約(公尺)：', acc);
+      setStatus('正在比對活動地點…');
+      fetch(SCRIPT_URL,{method:'POST',body:JSON.stringify({
+        token:TOKEN,lat:c.latitude,lng:c.longitude,accuracy:acc
+      })}).then(function(r){return r.json()}).then(function(j){
+        if(!j.ok) throw new Error(j.error||'伺服器錯誤');
+        showResult(j,acc);
+      }).catch(function(e){
+        setStatus('比對失敗：'+e.message,'err');
+      }).then(function(){busy(false)});
+    },function(err){
+      var m={1:'您拒絕了定位授權，請在瀏覽器或手機設定中允許此網站使用位置。',
+             2:'無法取得位置，請確認已開啟定位服務。',
+             3:'定位逾時，請到訊號較好的地方再試一次。'}[err.code]||'定位失敗。';
+      setStatus(m,'err');
+      busy(false);
+    },{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  }
+
+  // 點擊或按鍵盤 Enter/空白鍵觸發抽獎
+  if(boothStage){
+    boothStage.addEventListener('click', triggerLottery);
+    boothStage.addEventListener('keydown', function(e){
+      if(e.key==='Enter' || e.key===' '){
+        e.preventDefault();
+        triggerLottery();
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>
